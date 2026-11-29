@@ -31,7 +31,7 @@ runs:
     # which this sets the same way everywhere. On the Mac, the JDK is
     # downloaded once into the runner's tool cache (_work/_tool), then reused.
     - if: inputs.java-version != ''
-      uses: actions/setup-java@v4
+      uses: actions/setup-java@v6
       with:
         distribution: temurin
         java-version: ${{ inputs.java-version }}
