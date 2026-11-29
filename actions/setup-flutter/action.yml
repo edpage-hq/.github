@@ -9,6 +9,7 @@ description: >-
   (cached). On the self-hosted Mac runner (`edpage-mac`), uses its Flutter
   SDK — the single version every edpage-hq project builds with — after
   checking it is the one asked for, with Apple's rsync first on the PATH.
+  On both, sets up the JDK used for Android builds (Temurin 21 by default).
 
 inputs:
   flutter-version:
@@ -17,10 +18,24 @@ inputs:
   channel:
     description: Flutter channel.
     default: stable
+  java-version:
+    description: JDK for Android builds (Gradle, AGP), as JAVA_HOME. Empty skips the step and keeps the runner's own Java.
+    default: '21'
 
 runs:
   using: composite
   steps:
+    # Without this, the Java used for Android builds depended on the runner:
+    # the image default (17) on GitHub-hosted ones, the first `java` on the
+    # PATH (Homebrew openjdk@17) on the Mac. Flutter and Gradle use JAVA_HOME,
+    # which this sets the same way everywhere. On the Mac, the JDK is
+    # downloaded once into the runner's tool cache (_work/_tool), then reused.
+    - if: inputs.java-version != ''
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java-version }}
+
     - if: runner.environment == 'github-hosted'
       uses: subosito/flutter-action@v2
       with:
