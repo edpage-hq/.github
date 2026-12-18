@@ -1,0 +1,86 @@
+# Checks actions/ci-guard and actions/ci-guard-mark on every change to them.
+# This repository is public, so its GitHub-hosted minutes are free.
+name: ci-guard self-test
+
+on:
+  pull_request:
+    paths:
+      - 'actions/ci-guard/**'
+      - 'actions/ci-guard-mark/**'
+      - '.github/workflows/ci-guard-test.yml'
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+jobs:
+  first:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: fresh
+        uses: ./actions/ci-guard
+        with:
+          keys: self-test-${{ github.run_id }}
+
+      - id: everything-ignored
+        uses: ./actions/ci-guard
+        with:
+          keys: self-test-${{ github.run_id }}
+          ignore-paths: '**'
+
+      - id: workflow-changed
+        uses: ./actions/ci-guard
+        with:
+          keys: self-test-${{ github.run_id }}
+          ignore-paths: '*.md docs/**'
+
+      - name: Check the answers
+        env:
+          FRESH: ${{ steps.fresh.outputs.run }}
+          IGNORED: ${{ steps.everything-ignored.outputs.run }}
+          CHANGED: ${{ steps.workflow-changed.outputs.run }}
+        run: |
+          set -eu
+          [ "$FRESH" = true ] || { echo "::error::untested tree skipped"; exit 1; }
+          [ "$IGNORED" = false ] || { echo "::error::'**' did not skip"; exit 1; }
+          [ "$CHANGED" = true ] || { echo "::error::a changed action was ignored"; exit 1; }
+
+      - uses: ./actions/ci-guard-mark
+        with:
+          key: self-test-${{ github.run_id }}
+
+  second:
+    needs: first
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: passed
+        uses: ./actions/ci-guard
+        with:
+          keys: self-test-${{ github.run_id }}
+
+      - id: one-key-missing
+        uses: ./actions/ci-guard
+        with:
+          keys: self-test-${{ github.run_id }} never-marked
+
+      - id: no-token
+        uses: ./actions/ci-guard
+        with:
+          keys: self-test-${{ github.run_id }}
+          token: ''
+
+      - name: Check the answers
+        env:
+          PASSED: ${{ steps.passed.outputs.run }}
+          MISSING: ${{ steps.one-key-missing.outputs.run }}
+          NO_TOKEN: ${{ steps.no-token.outputs.run }}
+        run: |
+          set -eu
+          [ "$PASSED" = false ] || { echo "::error::a tree that passed was not skipped"; exit 1; }
+          [ "$MISSING" = true ] || { echo "::error::skipped with a key never marked"; exit 1; }
+          [ "$NO_TOKEN" = true ] || { echo "::error::skipped without a token"; exit 1; }
