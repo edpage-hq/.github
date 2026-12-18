@@ -1,0 +1,45 @@
+# Shared action — lives in edpage-hq/.github/actions/ci-guard-mark
+# Last step of a job guarded by ci-guard: records that this exact code (the
+# checked-out git tree) passed under `key`, so a later run testing the same
+# tree — the push to master after a merge — can skip. See ci-guard.
+#
+#   - uses: edpage-hq/.github/actions/ci-guard-mark@master
+#     if: steps.guard.outputs.run == 'true'
+#     with:
+#       key: php-lint-test
+name: CI guard mark (edpage-hq)
+description: >-
+  Uploads an empty artifact named after the key and the git tree, kept a few
+  days. Runs only when every earlier step succeeded.
+
+inputs:
+  key:
+    description: The key a later ci-guard looks for in its `keys`.
+    required: true
+  retention-days:
+    description: How long a pass is remembered, in days.
+    default: '7'
+
+runs:
+  using: composite
+  steps:
+    - id: mark
+      shell: bash
+      env:
+        KEY: ${{ inputs.key }}
+      run: |
+        set -euo pipefail
+        tree=$(git rev-parse 'HEAD^{tree}')
+        name="ci-pass-$(printf '%s' "$KEY" | tr -c 'A-Za-z0-9._-' '-')-$tree"
+        dir="$RUNNER_TEMP/ci-guard-mark"
+        mkdir -p "$dir"
+        printf '%s passed on %s (%s)\n' "$KEY" "$GITHUB_SHA" "$tree" > "$dir/$name.txt"
+        echo "name=$name" >> "$GITHUB_OUTPUT"
+        echo "path=$dir/$name.txt" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: ${{ steps.mark.outputs.name }}
+        path: ${{ steps.mark.outputs.path }}
+        retention-days: ${{ inputs.retention-days }}
+        overwrite: true

@@ -1,6 +1,11 @@
 # Reusable workflow — lives in edpage-hq/.github/.github/workflows/guide-build.yml
 # Called from starter repos via:
 #   uses: edpage-hq/.github/.github/workflows/guide-build.yml@master
+#
+# node-lint-test.yml already builds a guide: its `pnpm build` is the guide's
+# scripts/ci-build.mjs, which runs `vitepress build`. A guide calling both
+# built it twice, so this job only runs with `standalone: true`, for a caller
+# that does not also call node-lint-test.
 name: Guide build check
 
 on:
@@ -17,18 +22,48 @@ on:
       node-version:
         type: string
         default: "20"
+      standalone:
+        description: >-
+          Run the build. Left false, the job is skipped: the caller's
+          node-lint-test job already builds the guide.
+        type: boolean
+        default: false
+      ignore-paths:
+        description: >-
+          Space-separated globs (`*` within a folder, `**` across folders).
+          When a push or pull request changes only matching files, the job is
+          skipped. Empty: it always runs.
+        type: string
+        default: ''
 
 jobs:
   build:
+    if: inputs.standalone
+    # A new push to a pull request cancels the run it makes useless. Pushes
+    # to master are grouped by commit, so they are never cancelled.
+    concurrency:
+      group: ${{ github.workflow }}-guide-build-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ${{ inputs.runs-on || vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
 
+      # Skips the rest when this exact code already passed (the push to
+      # master after a merge) or only ignored paths changed. See
+      # edpage-hq/.github/actions/ci-guard.
+      - id: guard
+        uses: edpage-hq/.github/actions/ci-guard@master
+        with:
+          keys: guide-build
+          ignore-paths: ${{ inputs.ignore-paths }}
+
       - uses: pnpm/action-setup@v4
+        if: steps.guard.outputs.run == 'true'
         with:
           version: 9
 
       - uses: actions/setup-node@v4
+        if: steps.guard.outputs.run == 'true'
         with:
           node-version: ${{ inputs.node-version }}
           # The self-hosted Mac keeps its pnpm store between jobs: the GitHub cache
@@ -36,7 +71,14 @@ jobs:
           cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
 
       - name: Install dependencies
+        if: steps.guard.outputs.run == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Build (fails on broken links/markdown)
+        if: steps.guard.outputs.run == 'true'
         run: pnpm docs:build
+
+      - uses: edpage-hq/.github/actions/ci-guard-mark@master
+        if: steps.guard.outputs.run == 'true'
+        with:
+          key: guide-build
