@@ -1,0 +1,72 @@
+# Shared action — lives in edpage-hq/.github/actions/ci-guard
+# Saves CI minutes by not running a job whose work is already done:
+#
+#   - uses: actions/checkout@v4
+#   - id: guard
+#     uses: edpage-hq/.github/actions/ci-guard@master
+#     with:
+#       keys: php-lint-test
+#   - name: Test
+#     if: steps.guard.outputs.run == 'true'
+#     run: ...
+#   - uses: edpage-hq/.github/actions/ci-guard-mark@master
+#     if: steps.guard.outputs.run == 'true'
+#     with:
+#       key: php-lint-test
+#
+# Put it right after actions/checkout, and give every later step the same
+# `if`. A skipped job still ends green, so a check that reads its conclusion
+# (a deploy gate) keeps working.
+name: CI guard (edpage-hq)
+description: >-
+  Says whether the job still has to run. It does not when the exact code it
+  would test (the same git tree) has already passed under every key in
+  `keys` — typically the push to master that follows a pull request merged on
+  an up-to-date base — or when every file the push or pull request changes
+  matches `ignore-paths`. A re-run always runs, a manual run too unless
+  `run-on-dispatch` is 'false', and any doubt
+  (API error, missing permission, unknown event) runs the job.
+
+inputs:
+  keys:
+    description: >-
+      Space-separated keys, each set by ci-guard-mark at the end of a job that
+      passed. The job is skipped only if every key passed on this tree.
+    required: true
+  ignore-paths:
+    description: >-
+      Space- or newline-separated globs on repository paths. `*` stays within
+      one folder, `**` crosses folders (`docs/**`, `**/*.md`). When every
+      changed file matches one, the job is skipped. Empty: never skipped for
+      its paths.
+    default: ''
+  run-on-dispatch:
+    description: >-
+      'true': a workflow started by hand always runs. 'false' for a job a
+      manual workflow calls (a deploy calling a test suite), which may skip.
+    default: 'true'
+  token:
+    description: >-
+      Token that can read the repository's Actions artifacts (actions: read)
+      and pull requests. Without it the tree check is skipped and the job runs.
+    default: ${{ github.token }}
+
+outputs:
+  run:
+    description: "'true' when the job has to run, 'false' when it can be skipped."
+    value: ${{ steps.guard.outputs.run }}
+  reason:
+    description: Why, in one sentence.
+    value: ${{ steps.guard.outputs.reason }}
+
+runs:
+  using: composite
+  steps:
+    - id: guard
+      shell: bash
+      env:
+        KEYS: ${{ inputs.keys }}
+        IGNORE_PATHS: ${{ inputs.ignore-paths }}
+        RUN_ON_DISPATCH: ${{ inputs.run-on-dispatch }}
+        TOKEN: ${{ inputs.token }}
+      run: bash "$GITHUB_ACTION_PATH/guard.sh"

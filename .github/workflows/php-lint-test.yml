@@ -17,40 +17,66 @@ on:
       php-version:
         type: string
         default: '8.3'
+      ignore-paths:
+        description: >-
+          Space-separated globs (`*` within a folder, `**` across folders).
+          When a push or pull request changes only matching files, the job is
+          skipped. Empty: it always runs.
+        type: string
+        default: '*.md docs/** LICENSE* .github/ISSUE_TEMPLATE/** .github/*.md .editorconfig'
 
 jobs:
   lint-test:
+    # A new push to a pull request cancels the run it makes useless. Pushes
+    # to master are grouped by commit, so they are never cancelled.
+    concurrency:
+      group: ${{ github.workflow }}-php-lint-test-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ${{ inputs.runs-on || vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
 
+      # Skips the rest when this exact code already passed (the push to
+      # master after a merge) or only ignored paths changed. See
+      # edpage-hq/.github/actions/ci-guard.
+      - id: guard
+        uses: edpage-hq/.github/actions/ci-guard@master
+        with:
+          keys: php-lint-test
+          ignore-paths: ${{ inputs.ignore-paths }}
+
       - uses: edpage-hq/.github/actions/setup-php@master
+        if: steps.guard.outputs.run == 'true'
         with:
           php-version: ${{ inputs.php-version }}
 
       - name: Composer cache directory
         id: composer-cache
-        if: runner.environment == 'github-hosted'
+        if: steps.guard.outputs.run == 'true' && runner.environment == 'github-hosted'
         run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache@v4
-        if: runner.environment == 'github-hosted'
+        if: steps.guard.outputs.run == 'true' && runner.environment == 'github-hosted'
         with:
           path: ${{ steps.composer-cache.outputs.dir }}
           key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
           restore-keys: composer-${{ runner.os }}-
 
       - name: Install dependencies
+        if: steps.guard.outputs.run == 'true'
         run: composer install --prefer-dist --no-progress
 
       - name: Lint (Pint)
+        if: steps.guard.outputs.run == 'true'
         run: ./vendor/bin/pint --test
 
       - uses: pnpm/action-setup@v4
+        if: steps.guard.outputs.run == 'true'
         with:
           version: 9
 
       - uses: actions/setup-node@v4
+        if: steps.guard.outputs.run == 'true'
         with:
           node-version: '20'
           # The self-hosted Mac keeps its pnpm store between jobs: the GitHub cache
@@ -58,10 +84,18 @@ jobs:
           cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
 
       - name: Install JS dependencies
+        if: steps.guard.outputs.run == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Build frontend assets
+        if: steps.guard.outputs.run == 'true'
         run: pnpm build
 
       - name: Test (Pest)
+        if: steps.guard.outputs.run == 'true'
         run: ./vendor/bin/pest
+
+      - uses: edpage-hq/.github/actions/ci-guard-mark@master
+        if: steps.guard.outputs.run == 'true'
+        with:
+          key: php-lint-test

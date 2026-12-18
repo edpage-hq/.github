@@ -21,25 +21,56 @@ on:
       flutter-version:
         type: string
         default: "3.24.0"
+      ignore-paths:
+        description: >-
+          Space-separated globs (`*` within a folder, `**` across folders).
+          When a push or pull request changes only matching files, the job is
+          skipped. Empty: it always runs.
+        type: string
+        default: '*.md docs/** LICENSE* .github/ISSUE_TEMPLATE/** .github/*.md'
 
 jobs:
   analyze-test:
+    # A new push to a pull request cancels the run it makes useless. Pushes
+    # to master are grouped by commit, so they are never cancelled.
+    concurrency:
+      group: ${{ github.workflow }}-flutter-test-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ${{ inputs.runs-on || vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
 
+      # Skips the rest when this exact code already passed (the push to
+      # master after a merge) or only ignored paths changed. See
+      # edpage-hq/.github/actions/ci-guard.
+      - id: guard
+        uses: edpage-hq/.github/actions/ci-guard@master
+        with:
+          keys: flutter-test
+          ignore-paths: ${{ inputs.ignore-paths }}
+
       - uses: edpage-hq/.github/actions/setup-flutter@master
+        if: steps.guard.outputs.run == 'true'
         with:
           flutter-version: ${{ inputs.flutter-version }}
 
       - name: Install dependencies
+        if: steps.guard.outputs.run == 'true'
         run: flutter pub get
 
       - name: Format check
+        if: steps.guard.outputs.run == 'true'
         run: dart format --output=none --set-exit-if-changed .
 
       - name: Analyze
+        if: steps.guard.outputs.run == 'true'
         run: flutter analyze
 
       - name: Test
+        if: steps.guard.outputs.run == 'true'
         run: flutter test
+
+      - uses: edpage-hq/.github/actions/ci-guard-mark@master
+        if: steps.guard.outputs.run == 'true'
+        with:
+          key: flutter-test
