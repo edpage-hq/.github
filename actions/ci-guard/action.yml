@@ -23,7 +23,8 @@ description: >-
   would test (the same git tree) has already passed under every key in
   `keys` — typically the push to master that follows a pull request merged on
   an up-to-date base — or when every file the push or pull request changes
-  matches `ignore-paths`. A manual run or a re-run always runs, and any doubt
+  matches `ignore-paths`. A re-run always runs, a manual run too unless
+  `run-on-dispatch` is 'false', and any doubt
   (API error, missing permission, unknown event) runs the job.
 
 inputs:
@@ -39,6 +40,11 @@ inputs:
       changed file matches one, the job is skipped. Empty: never skipped for
       its paths.
     default: ''
+  run-on-dispatch:
+    description: >-
+      'true': a workflow started by hand always runs. 'false' for a job a
+      manual workflow calls (a deploy calling a test suite), which may skip.
+    default: 'true'
   token:
     description: >-
       Token that can read the repository's Actions artifacts (actions: read)
@@ -61,5 +67,6 @@ runs:
       env:
         KEYS: ${{ inputs.keys }}
         IGNORE_PATHS: ${{ inputs.ignore-paths }}
+        RUN_ON_DISPATCH: ${{ inputs.run-on-dispatch }}
         TOKEN: ${{ inputs.token }}
       run: bash "$GITHUB_ACTION_PATH/guard.sh"

@@ -57,9 +57,9 @@ glob_to_regex() {
 
 event=${GITHUB_EVENT_NAME:-}
 
-case "$event" in
-  workflow_dispatch) decide true "Started by hand: running." ;;
-esac
+if [ "$event" = workflow_dispatch ] && [ "${RUN_ON_DISPATCH:-true}" != false ]; then
+  decide true "Started by hand: running."
+fi
 if [ "${GITHUB_RUN_ATTEMPT:-1}" != 1 ]; then
   decide true "Re-run: running."
 fi
